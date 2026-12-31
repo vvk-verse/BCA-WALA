@@ -1,0 +1,36 @@
+name: Build BCA WALA APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.1.0' }
+      - name: Unzip project
+        run: |
+          unzip -q BCA-WALA.zip -d work
+          if [ -f google-services.json ]; then cp google-services.json work/app/; fi
+          grep -q firebase_url work/app/google-services.json || { echo "::error::Nayi google-services.json upload karo (database banane ke baad wali)"; exit 1; }
+      - name: Build
+        working-directory: work
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          YT: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.p12"
+          export KEYSTORE_FILE="$RUNNER_TEMP/key.p12"
+          echo "YOUTUBE_API_KEY=$YT" > local.properties
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../BCA-WALA.apk
+      - name: Publish release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "v${{ github.run_number }}" BCA-WALA.apk --title "BCA WALA v${{ github.run_number }}" --notes "APK"
